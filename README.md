@@ -114,6 +114,8 @@ The Texas A&M / Aggie Innovation Platform example above uses the utility's confi
 
 If you already have an AWS CLI SSO token that matches the SSO URL and region, it will be used. Otherwise, a new device flow authentication will be started using the SSO parameters, and the token will be cached to disk for further AWS CLI operations.
 
+Cached tokens for other start URLs are skipped quietly; use `--debug` to show start-URL mismatch messages.
+
 ## Azure
 
 `aiphelper` requires Azure to already be authenticated and by default will use a series of locations to look for credentials: environment variables, a managed identity, or the azure CLI. To learn more, see [DefaultAzureCredential](https://pkg.go.dev/github.com/Azure/azure-sdk-for-go/sdk/azidentity#readme-defaultazurecredential).

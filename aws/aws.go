@@ -375,7 +375,7 @@ func searchForSsoCachedCredentials(startUrl string, region string) (string, erro
 			log.Printf("Error: %v", err)
 		} else {
 			if data.StartUrl != startUrl {
-				log.Println("Token does not match desired startUrl")
+				utils.Debug("Token does not match desired startUrl")
 				continue
 			}
 			if data.Region != region {

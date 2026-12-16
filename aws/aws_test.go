@@ -1,13 +1,17 @@
 package aws
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"text/template"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sso"
@@ -15,6 +19,48 @@ import (
 	"github.com/jessevdk/go-flags"
 	"github.com/tamu-edu/aiphelper/utils"
 )
+
+func TestSSOCacheSkipsOtherStartURLQuietly(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cache := filepath.Join(home, ".aws", "sso", "cache")
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []struct {
+		file string
+		url  string
+	}{
+		{"a.json", "https://other.awsapps.com/start"},
+		{"b.json", "https://example.awsapps.com/start"},
+	} {
+		data, err := json.Marshal(SSOCachedCredential{
+			StartUrl: entry.url, Region: "us-east-2", AccessToken: "test-token",
+			ExpiresAt: time.Now().Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cache, entry.file), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var logs bytes.Buffer
+	previousWriter, previousDebug := log.Writer(), utils.DebugEnabled
+	log.SetOutput(&logs)
+	utils.DebugEnabled = false
+	t.Cleanup(func() {
+		log.SetOutput(previousWriter)
+		utils.DebugEnabled = previousDebug
+	})
+	token, err := searchForSsoCachedCredentials("https://example.awsapps.com/start", "us-east-2")
+	if err != nil || token != "test-token" {
+		t.Fatalf("token = %q, error = %v", token, err)
+	}
+	if logs.Len() != 0 {
+		t.Errorf("unexpected cache search logs: %s", &logs)
+	}
+}
 
 func TestAWSAccountSource(t *testing.T) {
 	previousOptions := options
