@@ -8,15 +8,15 @@
 sso_start_url = {{$.Params.SSOStartURL}}
 sso_region = {{$.Params.SSORegion}}
 sso_account_id = {{.AccountId}}
-sso_role_name = {{$.Params.SSORoleName}}
+sso_role_name = {{.RoleName}}
 region = {{$.Params.DefaultRegion}}
 output = {{$.Params.DefaultFormat}}
 
-[profile {{.AccountId}}]
+[profile {{.AccountIDProfileName}}]
 sso_start_url = {{$.Params.SSOStartURL}}
 sso_region = {{$.Params.SSORegion}}
 sso_account_id = {{.AccountId}}
-sso_role_name = {{$.Params.SSORoleName}}
+sso_role_name = {{.RoleName}}
 region = {{$.Params.DefaultRegion}}
 output = {{$.Params.DefaultFormat}}
 

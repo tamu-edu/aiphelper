@@ -22,13 +22,12 @@ var options *Options
 type Options struct {
 	SSOStartURL   string    `long:"sso-start-url" default:"https://aggie-innovation-platform.awsapps.com/start" description:"AWS SSO Start URL"`
 	SSORegion     string    `long:"sso-region" default:"us-east-2" description:"AWS SSO Region"`
-	SSORoleName   string    `long:"sso-role-name" default:"AdministratorAccess" description:"SSO Role To Assume (must be the same across all accounts)"`
+	SSORoleName   string    `long:"sso-role-name" description:"Only generate profiles for this assigned SSO role (default: discover all assigned roles)"`
 	Regions       Regions   `long:"regions" default:"" description:"Comma-separated list of regions to tell Steampipe to connect to (default: uses same search order as aws cli)"`
 	Accounts      *Accounts `long:"accounts" default:"" description:"Comma-separated list of accounts to tell Steampipe to connect to (default: all accounts assigned to you through SSO)"`
 	DefaultFormat string    `long:"output-format" default:"json" description:"Output format for AWS CLI"`
 	DefaultRegion string    `long:"default-region" default:"us-east-1" description:"Default region for AWS CLI operations"`
-	FromKion      bool      `long:"from-kion" description:"Use Kion API to get AWS account list (default)" group:"account-source"`
-	FromSSO       bool      `long:"from-sso" description:"Use AWS Identity Center to get account list" group:"account-source"`
+	FromSSO       bool      `long:"from-sso" description:"Use AWS Identity Center to get account list (default)"`
 }
 
 func AddCommand(p *flags.Parser) {

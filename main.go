@@ -22,15 +22,29 @@ type GlobalOptions struct {
 	Debug   bool   `long:"debug" short:"d" description:"Enable debug logging"`
 }
 
-var opts GlobalOptions
+var opts = GlobalOptions{
+	Version: func() {
+		fmt.Printf("Version: %s\n", Version)
+		os.Exit(0)
+	},
+}
 
 func main() {
 	p := flags.NewParser(&opts, flags.HelpFlag|flags.PassDoubleDash)
+	p.LongDescription = "Generate AWS and Azure CLI profiles and Steampipe connections.\n\n" +
+		"AWS uses AWS Identity Center (SSO) by default: aiphelper aws\n" +
+		"All assigned roles are discovered automatically, with separate profiles for each account/role pair.\n" +
+		"The explicit form 'aiphelper aws --from-sso' is also supported.\n\n" +
+		"Run 'aiphelper aws --help' for AWS options, including --sso-start-url, --sso-region, and --sso-role-name."
 
 	aws.AddCommand(p)
 	azure.AddCommand(p)
 
 	_, err := p.Parse()
+	if flagsErr, ok := err.(*flags.Error); ok && flagsErr.Type == flags.ErrHelp {
+		fmt.Println(err)
+		return
+	}
 	// Set the debug flag in the utils package
 	utils.DebugEnabled = opts.Debug
 

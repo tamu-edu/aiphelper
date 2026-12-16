@@ -13,7 +13,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
+	"sort"
 	"strings"
 	"text/template"
 	"time"
@@ -46,7 +46,14 @@ type SSOCachedCredential struct {
 
 type AWSAccountInfo struct {
 	NormalizedAccountName string
+	AccountIDProfileName  string
+	RoleName              string
 	ssotypes.AccountInfo
+}
+
+type ssoAPIClient interface {
+	sso.ListAccountsAPIClient
+	sso.ListAccountRolesAPIClient
 }
 
 var (
@@ -64,17 +71,11 @@ type AWSTemplateData struct {
 	Marker      string
 }
 
-type SteampipeRole struct {
-	RoleName              string
-	RoleProfileListString string
-}
-
 type SteampipeTemplateData struct {
 	Regions           []string
 	AccountList       []AWSAccountInfo
 	AllAccountsString string
 	RegionsString     string
-	RoleList          []SteampipeRole
 	Marker            string
 }
 
@@ -84,35 +85,22 @@ func Init() {
 
 	awsTemplateData.Params = options
 
-	var err error
-
-
-
-
-
-
-		accountPaginator := sso.NewListAccountsPaginator(ssoClient, &sso.ListAccountsInput{
-			AccessToken: &accessToken,
-		})
-
-		for accountPaginator.HasMorePages() {
-			x, err := accountPaginator.NextPage(context.TODO())
-			if err != nil {
-				fmt.Println(err)
-			}
-			for _, account := range x.AccountList {
-				account := AWSAccountInfo{AccountInfo: account}
-				if len(options.Accounts.All) > 0 && !slices.Contains(options.Accounts.All, *account.AccountId) {
-					continue
-				}
-				fmt.Printf("Account: %s (%s)\n", *account.AccountName, *account.AccountId)
-				account.NormalizedAccountName = utils.SnakeCase(*account.AccountName)
-				accounts = append(accounts, account)
-			}
-		}
+	accessToken, cfg, err := authenticate()
+	if err != nil {
+		log.Fatalln(err)
 	}
 
-	fmt.Printf("User has access to %d AWS accounts.\n", len(accounts))
+	ssoClient := sso.NewFromConfig(cfg)
+	fmt.Println("Fetching accounts and assigned roles from AWS Identity Center...")
+	accounts, err = getSSOAccounts(context.Background(), ssoClient, accessToken, options)
+	if err != nil {
+		log.Fatalln(err)
+	}
+
+	fmt.Printf("Found %d AWS account/role pairs.\n", len(accounts))
+	for _, account := range accounts {
+		fmt.Printf("Account: %s (%s), role: %s, profile: %s\n", *account.AccountName, *account.AccountId, account.RoleName, account.NormalizedAccountName)
+	}
 
 	fmt.Println("Updating AWS config file with profiles.")
 	updateAwsConfigFile()
@@ -121,6 +109,93 @@ func Init() {
 	updateSteampipeAwsConfigFile()
 
 	fmt.Println("Done.")
+}
+
+func getSSOAccounts(ctx context.Context, client ssoAPIClient, accessToken string, params *Options) ([]AWSAccountInfo, error) {
+	accountPaginator := sso.NewListAccountsPaginator(client, &sso.ListAccountsInput{
+		AccessToken: &accessToken,
+	})
+	var result []AWSAccountInfo
+	seenPairs := make(map[string]bool)
+	profileNames := make(map[string]string)
+
+	for accountPaginator.HasMorePages() {
+		page, err := accountPaginator.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list AWS SSO accounts: %w", err)
+		}
+		for _, account := range page.AccountList {
+			accountID := aws.ToString(account.AccountId)
+			if accountID == "" {
+				return nil, errors.New("AWS SSO returned an account without an account ID")
+			}
+			if params.Accounts != nil && len(params.Accounts.All) > 0 && !slices.Contains(params.Accounts.All, accountID) {
+				continue
+			}
+			accountName := utils.SnakeCase(aws.ToString(account.AccountName))
+			if accountName == "" {
+				return nil, fmt.Errorf("AWS SSO account %s has no usable account name", accountID)
+			}
+			rolePaginator := sso.NewListAccountRolesPaginator(client, &sso.ListAccountRolesInput{
+				AccessToken: &accessToken,
+				AccountId:   account.AccountId,
+			})
+			matched := false
+			for rolePaginator.HasMorePages() {
+				roles, err := rolePaginator.NextPage(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("list AWS SSO roles for account %s: %w", accountID, err)
+				}
+				for _, role := range roles.RoleList {
+					roleName := aws.ToString(role.RoleName)
+					if roleName == "" {
+						return nil, fmt.Errorf("AWS SSO account %s returned a role without a name", accountID)
+					}
+					if params.SSORoleName != "" && roleName != params.SSORoleName {
+						continue
+					}
+					matched = true
+					pair := accountID + "\x00" + roleName
+					if seenPairs[pair] {
+						continue
+					}
+					profile := AWSAccountInfo{
+						AccountInfo: account, RoleName: roleName,
+						NormalizedAccountName: accountName, AccountIDProfileName: accountID,
+					}
+					if params.SSORoleName == "" {
+						normalizedRole := utils.SnakeCase(roleName)
+						if normalizedRole == "" {
+							return nil, fmt.Errorf("AWS SSO role %q for account %s has no usable profile name", roleName, accountID)
+						}
+						profile.NormalizedAccountName = accountName + "_" + accountID + "_" + normalizedRole
+						profile.AccountIDProfileName = accountID + "_" + normalizedRole
+					}
+					for _, name := range []string{profile.NormalizedAccountName, profile.AccountIDProfileName} {
+						if previous, exists := profileNames[name]; exists && previous != pair {
+							return nil, fmt.Errorf("AWS SSO account %s role %q produces conflicting profile name %q; use --accounts or --sso-role-name to narrow the selection", accountID, roleName, name)
+						}
+						profileNames[name] = pair
+					}
+					seenPairs[pair] = true
+					result = append(result, profile)
+				}
+			}
+			if !matched {
+				log.Printf("Skipping AWS SSO account %s: no assigned roles match the selection", accountID)
+			}
+		}
+	}
+	if len(result) == 0 {
+		return nil, errors.New("no assigned AWS SSO roles matched the selection; check --accounts and --sso-role-name")
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if *result[i].AccountId != *result[j].AccountId {
+			return *result[i].AccountId < *result[j].AccountId
+		}
+		return result[i].RoleName < result[j].RoleName
+	})
+	return result, nil
 }
 
 func authenticate() (string, aws.Config, error) {
