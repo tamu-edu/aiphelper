@@ -2,6 +2,20 @@
 
 This utility helps set up various CLI tools with access to all your cloud accounts. For AWS, it creates AWS CLI [profiles](https://docs.aws.amazon.com/cli/v1/userguide/cli-configure-files.html#cli-configure-files-format) using AWS Identity Center (SSO), along with Steampipe connections and a configurable aggregate connection.
 
+## Download
+
+Download an archive from the [GitHub releases](https://github.com/tamu-edu/aiphelper/releases) matching your platform:
+
+| Platform | Architectures | Archive |
+| --- | --- | --- |
+| Linux | `amd64` (x86-64), `arm64` | `aiphelper_linux_<arch>.tar.gz` |
+| macOS | `amd64` (Intel), `arm64` (Apple Silicon) | `aiphelper_darwin_<arch>.tar.gz` |
+| Windows | `amd64` (x86-64), `arm64` | `aiphelper_windows_<arch>.zip` |
+
+Extract the archive and place `aiphelper` (or `aiphelper.exe` on Windows) on your `PATH`. Each archive includes this README. The release also includes `SHA256SUMS` for verifying downloaded archives.
+
+Publishing a GitHub release, including a prerelease, triggers tests and builds for all six targets. Archives are attached only after all builds succeed. Release binaries embed the release tag and the checked-out commit in `--version`. Re-running the workflow replaces assets with matching names.
+
 ## Usage
 
 Run `aiphelper --version` (or `aiphelper -V`) to print the version and exit without initializing a cloud provider. Local builds report `Version: development`; release builds report the release tag and commit.

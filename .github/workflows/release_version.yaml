@@ -1,30 +1,94 @@
-name: Build and release compiled binary for release tag
+name: Build release downloads
 
 on:
   release:
-    types: [created]
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
 
 jobs:
-  build-release:
-    name: Release Go Binary
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go test ./...
+
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: test
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        # build and publish in parallel: linux/386, linux/amd64, linux/arm64, windows/386, windows/amd64, darwin/amd64, darwin/arm64
-        goos: [linux, windows, darwin]
-        goarch: ["386", amd64, arm64]
-        exclude:
-          - goarch: "386"
-            goos: darwin
-          - goarch: arm64
-            goos: windows
+        goos: [linux, darwin, windows]
+        goarch: [amd64, arm64]
     steps:
-      - uses: actions/checkout@v2
-      - uses: wangyoucao577/go-release-action@v1.53
+      - uses: actions/checkout@v4
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          goos: ${{ matrix.goos }}
-          goarch: ${{ matrix.goarch }}
-          retry: 10
-          overwrite: true
-          ldflags: -X "main.Version=${{ github.event.release.tag_name }} (${{ github.sha }})"
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Build and archive
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary=aiphelper
+          if [ "$GOOS" = windows ]; then
+            binary=aiphelper.exe
+          fi
+          commit=$(git rev-parse HEAD)
+          mkdir -p package dist
+          go build -trimpath -ldflags="-s -w -X 'main.Version=$RELEASE_TAG ($commit)'" -o "package/$binary" .
+          cp README.md package/
+          archive="aiphelper_${GOOS}_${GOARCH}"
+          if [ "$GOOS" = windows ]; then
+            (cd package && zip "../dist/$archive.zip" "$binary" README.md)
+          else
+            tar -czf "dist/$archive.tar.gz" -C package "$binary" README.md
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aiphelper-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Attach release downloads
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: aiphelper-*
+          merge-multiple: true
+          path: dist
+      - name: Generate checksums and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: bash
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum aiphelper_* > SHA256SUMS
+          gh release upload "$RELEASE_TAG" aiphelper_* SHA256SUMS --clobber
