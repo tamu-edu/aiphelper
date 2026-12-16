@@ -11,8 +11,6 @@ Usage:
 Application Options:
   -V, --version       aiphelper Version
   -d, --debug         Enable debug logging
-      --kion-url=     Kion URL to use for profile generation (env: KION_URL)
-      --kion-apikey=  Kion API token for authentication (env: KION_APIKEY)
 
 Help Options:
   -h, --help  Show this help message
@@ -22,9 +20,6 @@ Available commands:
   azure  Initialize Azure
 
 [aws command options]
-      Account Source Options (exactly one required):
-          --from-sso     Use AWS Identity Center to get account list
-          --from-kion    Use Kion API to get account list
 
           --sso-start-url=  AWS SSO Start URL (default: https://aggie-innovation-platform.awsapps.com/start)
           --sso-region=     AWS SSO Region (default: us-east-2)
@@ -70,9 +65,7 @@ For example, if you have access to the account `Div Dept My Account 002` with tw
 The profiles will be created in the AWS CLI config file, which is typically located at `~/.aws/config`. If you have custom profiles, they will be preserved. `aiphelper` will only manage the file contents between its file markers, `### AIPHELPER_MARKER_[START|END] ###`
 
 
-### Kion Integration
 
-`aiphelper` can be used to generate AWS profiles from Kion that use the `kion-cli` to generate short-term credentials transparently. This is useful for directly using the AWS CLI with Kion-managed accounts, as well as with tools that use the AWS CLI config file, such as Steampipe. Kion is the default account source, but you can explicitly specify it with the `--from-kion` option.
 
 To use this feature, you must have the `kion-cli` tool installed and configured. See the [Kion CLI documentation](https://github.com/kionsoftware/kion-cli) for more information.
 
@@ -102,13 +95,9 @@ If you need to specify an authentication method, such as to use CLI or ENV crede
 
 ### AWS
 
-`aiphelper` will create one Steampipe connector for each AWS profile for each region specified, defaulting to the AWS CLI default region search order. The connector names will be in the format `aws_<account_name>_<role_name>` where both account and role names are normalized to be lowercase with underscores, and truncated to 63 characters.
+`aiphelper` creates one Steampipe connection per account/role pair, using the named AWS profile as both the connection name and AWS profile. The `--regions` option sets the regions to query; when omitted, regions follow the AWS CLI default search order. With `--sso-role-name`, connection names retain the original normalized account names.
 
-When using Kion as an account source, aggregate connectors will be created for each unique role. The connector names will be in the format `aws_role_<role_name>` where the role name is normalized to be lowercase with underscores, and truncated to 63 characters. The aggregate connectors will allow you to query multiple accounts at once, limited to the accounts that role has access to.
-
-For example, if you have access to the accounts `Div Dept My Account 001` and `Div Dept My Account 002` with a `ReadOnlyAccess` role, an aggregate connector will be created as `aws_role_readonlyaccess` which will use both the `aws_div_dept_my_account_001_readonlyaccess` and `aws_div_dept_my_account_002_readonlyaccess` connectors.
-
-If you are using AWS Identity Center as the account source, only one aggregate connector will be created, `aws`, which will use all the AWS accounts you have access to. 
+One aggregate connection, `aws`, includes all generated account/role connections. Querying it can return the same resource through multiple roles in one account; query a specific connection or select a single role with `--sso-role-name` when this is undesirable.
 
 The Steampipe configuration file will be created in the Steampipe config directory, which is typically located at `~/.steampipe/config/aws.spc`. If you have custom connectors or settings, they will be preserved. `aiphelper` will only manage the file contents between its file markers, `### AIPHELPER_MARKER_[START|END] ###`
 

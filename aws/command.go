@@ -9,12 +9,6 @@ import (
 	"github.com/tamu-edu/aiphelper/utils"
 )
 
-// GlobalOptionsProvider is an interface that defines what we need from the main package's GlobalOptions
-type GlobalOptionsProvider interface {
-	GetKionURL() string
-	GetKionApikey() string
-}
-
 type Regions struct {
 	All []string
 }
@@ -23,10 +17,7 @@ type Accounts struct {
 	All []string
 }
 
-var (
-	options    *Options
-	globalOpts GlobalOptionsProvider
-)
+var options *Options
 
 type Options struct {
 	SSOStartURL   string    `long:"sso-start-url" default:"https://aggie-innovation-platform.awsapps.com/start" description:"AWS SSO Start URL"`
@@ -40,43 +31,13 @@ type Options struct {
 	FromSSO       bool      `long:"from-sso" description:"Use AWS Identity Center to get account list" group:"account-source"`
 }
 
-func AddCommand(p *flags.Parser, provider GlobalOptionsProvider) {
+func AddCommand(p *flags.Parser) {
 	options = &Options{}
 
-	globalOpts = provider // Store reference to global options provider
-
-	_, err := p.AddCommand("aws", "Initialize AWS", "Initialize AWS config and Steampipe connections", options)
+	_, err := p.AddCommand("aws", "Initialize AWS using AWS Identity Center (SSO)", "Initialize AWS config and Steampipe connections using AWS Identity Center (SSO)", options)
 	if err != nil {
 		log.Fatalf("Failed to add AWS command: %v", err)
 	}
-}
-
-// Validate checks that the options are valid
-func (o *Options) Execute(args []string) error {
-	// Default to Kion
-	o.FromKion = !o.FromSSO
-
-	// Ensure exactly one account source is selected
-	if o.FromKion == o.FromSSO {
-		return errors.New("you must specify exactly one account source: either --from-kion or --from-sso")
-	}
-
-	// If using Kion, ensure URL and API key are provided
-
-	if o.FromKion {
-		// Get Kion URL and API key from global options
-		kionURL := globalOpts.GetKionURL()
-		kionApikey := globalOpts.GetKionApikey()
-
-		if kionURL == "" {
-			return errors.New("--kion-url is required when using --from-kion")
-		}
-		if kionApikey == "" {
-			return errors.New("--kion-apikey is required when using --from-kion")
-		}
-	}
-
-	return nil
 }
 
 func (r *Regions) UnmarshalFlag(arg string) error {

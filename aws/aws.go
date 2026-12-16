@@ -34,9 +34,6 @@ import (
 //go:embed aws_config.tmpl
 var awsTemplateString string
 
-//go:embed aws_kion_config.tmpl
-var awsKionTemplateString string
-
 //go:embed steampipe.gospc
 var steampipeTemplateString string
 
@@ -48,8 +45,7 @@ type SSOCachedCredential struct {
 }
 
 type AWSAccountInfo struct {
-	NormalizedAccountName   string
-	KionCloudAccessRoleName string
+	NormalizedAccountName string
 	ssotypes.AccountInfo
 }
 
@@ -84,39 +80,16 @@ type SteampipeTemplateData struct {
 
 func Init() {
 	awsTemplate = template.Must(template.New("awsTemplate").Parse(awsTemplateString))
-	awsKionTemplate := template.Must(template.New("awsTemplate").Parse(awsKionTemplateString))
 	steampipeTemplate = template.Must(template.New("steampipeTemplate").Parse(steampipeTemplateString))
 
 	awsTemplateData.Params = options
 
 	var err error
 
-	if options.FromKion {
-		// Switch to the Kion template when --from-kion is used
-		awsTemplate = awsKionTemplate
 
-		// Get Kion URL and API key from global options
-		kionURL := globalOpts.GetKionURL()
-		kionApikey := globalOpts.GetKionApikey()
 
-		// Get accounts from Kion
-		fmt.Println("Using Kion as the account source...")
-		accounts, err = GetAccountsFromKion(kionURL, kionApikey)
-		if err != nil {
-			log.Fatalf("Failed to get accounts from Kion: %v", err)
-		}
 
-	} else {
-		// Use existing SSO logic
-		accessToken, cfg, err := authenticate()
-		if err != nil {
-			log.Fatalln(err)
-		}
 
-		// create sso client
-		ssoClient := sso.NewFromConfig(cfg)
-		// list accounts
-		fmt.Print("Fetching list of all accounts from AWS Identity Center... ")
 
 		accountPaginator := sso.NewListAccountsPaginator(ssoClient, &sso.ListAccountsInput{
 			AccessToken: &accessToken,
@@ -280,58 +253,11 @@ func updateSteampipeAwsConfigFile() {
 
 	steampipeTemplateData.RegionsString = strings.Join(options.Regions.All, "\", \"")
 
-	// Create a map to group accounts by role
-	roleToAccounts := make(map[string][]string)
-
-	// Find all unique KionCloudAccessRoleName values and build lists of accounts for each role
+	profileNames := make([]string, 0, len(accounts))
 	for _, account := range accounts {
-		roleName := account.KionCloudAccessRoleName
-		normalizedRoleName := strings.ToLower(roleName)
-		re := regexp.MustCompile(`[^a-z0-9_]`)
-		normalizedRoleName = re.ReplaceAllString(normalizedRoleName, "_")
-
-		if roleName != "" { // Only process accounts with role names (from Kion)
-			// Initialize the slice if this is the first account with this role
-			if _, exists := roleToAccounts[normalizedRoleName]; !exists {
-				roleToAccounts[normalizedRoleName] = []string{}
-			}
-
-			// Add this account's normalized name to the appropriate role's list
-			roleToAccounts[normalizedRoleName] = append(roleToAccounts[normalizedRoleName], account.NormalizedAccountName)
-		}
+		profileNames = append(profileNames, "\""+account.NormalizedAccountName+"\"")
 	}
-
-	// Create role objects for the template
-	steampipeTemplateData.RoleList = []SteampipeRole{}
-	for roleName, accountNames := range roleToAccounts {
-		// Create a string of profile names for this role
-		profileListStr := ""
-		for _, acctName := range accountNames {
-			profileListStr += "\"" + acctName + "\", "
-		}
-		profileListStr = strings.Trim(profileListStr, ", ")
-
-		// Add this role to the template data
-		steampipeTemplateData.RoleList = append(steampipeTemplateData.RoleList, SteampipeRole{
-			RoleName:              roleName,
-			RoleProfileListString: profileListStr,
-		})
-	}
-
-	// Debug logging
-	fmt.Println("Found the following Kion roles and accounts:")
-	for roleName, accounts := range roleToAccounts {
-		fmt.Printf("  Role: %s\n", roleName)
-		for _, acct := range accounts {
-			fmt.Printf("    - %s\n", acct)
-		}
-	}
-
-	for _, account := range accounts {
-		steampipeTemplateData.AllAccountsString = steampipeTemplateData.AllAccountsString + "\"aws_" + account.NormalizedAccountName + "\", "
-	}
-
-	steampipeTemplateData.AllAccountsString = strings.Trim(steampipeTemplateData.AllAccountsString, ", ")
+	steampipeTemplateData.AllAccountsString = strings.Join(profileNames, ", ")
 
 	err = steampipeTemplate.Execute(&spcTemplateBuffer, steampipeTemplateData)
 	if err != nil {
