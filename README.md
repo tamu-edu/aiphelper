@@ -16,6 +16,12 @@ Extract the archive and place `aiphelper` (or `aiphelper.exe` on Windows) on you
 
 Publishing a GitHub release, including a prerelease, triggers tests and builds for all six targets. Archives are attached only after all builds succeed. Release binaries embed the release tag and the checked-out commit in `--version`. Re-running the workflow replaces assets with matching names.
 
+To attach downloads to an existing release, open **Actions → Build release downloads → Run workflow** and enter its release tag. The workflow builds that tag's code, not the latest branch, and verifies that the release already exists. The manual trigger must first be present on the repository's default branch. You can also run it with the GitHub CLI (replace `v1.2.3` with the existing tag):
+
+```bash
+gh workflow run release_version.yaml --repo tamu-edu/aiphelper -f release_tag=v1.2.3
+```
+
 ## Usage
 
 Run `aiphelper --version` (or `aiphelper -V`) to print the version and exit without initializing a cloud provider. Local builds report `Version: development`; release builds report the release tag and commit.
