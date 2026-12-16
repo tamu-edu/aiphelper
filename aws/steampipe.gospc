@@ -1,5 +1,6 @@
 ### {{$.Marker}}_START ###
 
+{{if .AllAccountsString}}
 connection "aws" {
   plugin      = "aws"
   type        = "aggregator"
@@ -8,6 +9,7 @@ connection "aws" {
   regions   = ["{{$.RegionsString}}"]
   {{- end }}
 }
+{{end}}
 
 {{range .AccountList}}
 connection "{{.NormalizedAccountName}}" {

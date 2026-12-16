@@ -80,6 +80,11 @@ type SteampipeTemplateData struct {
 }
 
 func Init() {
+	selectionConfig, err := loadSteampipeConfig(options.ConfigFile)
+	if err != nil {
+		log.Fatalln(err)
+	}
+
 	awsTemplate = template.Must(template.New("awsTemplate").Parse(awsTemplateString))
 	steampipeTemplate = template.Must(template.New("steampipeTemplate").Parse(steampipeTemplateString))
 
@@ -101,12 +106,19 @@ func Init() {
 	for _, account := range accounts {
 		fmt.Printf("Account: %s (%s), role: %s, profile: %s\n", *account.AccountName, *account.AccountId, account.RoleName, account.NormalizedAccountName)
 	}
+	aggregateAccounts, err := selectSteampipeAccounts(accounts, selectionConfig)
+	if err != nil {
+		log.Fatalln(err)
+	}
+	for _, account := range aggregateAccounts {
+		fmt.Printf("Steampipe aws aggregate: account %s -> role %s (connection %s)\n", *account.AccountId, account.RoleName, account.NormalizedAccountName)
+	}
 
 	fmt.Println("Updating AWS config file with profiles.")
 	updateAwsConfigFile()
 
 	fmt.Println("Updating Steampipe AWS Plugin config file with connections.")
-	updateSteampipeAwsConfigFile()
+	updateSteampipeAwsConfigFile(aggregateAccounts)
 
 	fmt.Println("Done.")
 }
@@ -320,7 +332,7 @@ func updateAwsConfigFile() {
 	}
 }
 
-func updateSteampipeAwsConfigFile() {
+func updateSteampipeAwsConfigFile(aggregateAccounts []AWSAccountInfo) {
 	var spcTemplateBuffer bytes.Buffer
 	var err error = nil
 
@@ -328,8 +340,8 @@ func updateSteampipeAwsConfigFile() {
 
 	steampipeTemplateData.RegionsString = strings.Join(options.Regions.All, "\", \"")
 
-	profileNames := make([]string, 0, len(accounts))
-	for _, account := range accounts {
+	profileNames := make([]string, 0, len(aggregateAccounts))
+	for _, account := range aggregateAccounts {
 		profileNames = append(profileNames, "\""+account.NormalizedAccountName+"\"")
 	}
 	steampipeTemplateData.AllAccountsString = strings.Join(profileNames, ", ")

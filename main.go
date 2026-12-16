@@ -35,7 +35,7 @@ func main() {
 		"AWS uses AWS Identity Center (SSO) by default: aiphelper aws\n" +
 		"All assigned roles are discovered automatically, with separate profiles for each account/role pair.\n" +
 		"The explicit form 'aiphelper aws --from-sso' is also supported.\n\n" +
-		"Run 'aiphelper aws --help' for AWS options, including --sso-start-url, --sso-region, and --sso-role-name."
+		"Run 'aiphelper aws --help' for AWS options, including --sso-start-url, --sso-region, --sso-role-name, and --config."
 
 	aws.AddCommand(p)
 	azure.AddCommand(p)

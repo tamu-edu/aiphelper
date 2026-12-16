@@ -20,6 +20,7 @@ type Accounts struct {
 var options *Options
 
 type Options struct {
+	ConfigFile    *string   `long:"config" description:"Aggregate role selection YAML file (default: ~/.config/aiphelper/config.yaml, optional)"`
 	SSOStartURL   string    `long:"sso-start-url" default:"https://aggie-innovation-platform.awsapps.com/start" description:"AWS SSO Start URL"`
 	SSORegion     string    `long:"sso-region" default:"us-east-2" description:"AWS SSO Region"`
 	SSORoleName   string    `long:"sso-role-name" description:"Only generate profiles for this assigned SSO role (default: discover all assigned roles)"`

@@ -20,12 +20,14 @@ func TestAWSAccountSource(t *testing.T) {
 	previousOptions := options
 	t.Cleanup(func() { options = previousOptions })
 	for _, test := range []struct {
-		args []string
-		role string
+		args   []string
+		role   string
+		config *string
 	}{
 		{args: []string{"aws"}},
 		{args: []string{"aws", "--from-sso"}},
 		{args: []string{"aws", "--sso-role-name", "ReadOnlyAccess"}, role: "ReadOnlyAccess"},
+		{args: []string{"aws", "--config", "selection.yaml"}, config: aws.String("selection.yaml")},
 	} {
 		t.Run(strings.Join(test.args, "/"), func(t *testing.T) {
 			parser := flags.NewParser(nil, flags.HelpFlag)
@@ -41,6 +43,9 @@ func TestAWSAccountSource(t *testing.T) {
 			}
 			if options.SSORoleName != test.role {
 				t.Errorf("role selection = %q, want %q", options.SSORoleName, test.role)
+			}
+			if aws.ToString(options.ConfigFile) != aws.ToString(test.config) || (options.ConfigFile == nil) != (test.config == nil) {
+				t.Errorf("config path = %v, want %v", options.ConfigFile, test.config)
 			}
 		})
 	}
@@ -217,14 +222,24 @@ func TestGetSSOAccountsErrors(t *testing.T) {
 }
 
 func TestSSOConfiguration(t *testing.T) {
-	for _, roleName := range []string{"", "ReadOnlyAccess"} {
-		t.Run("role="+roleName, func(t *testing.T) {
-			testSSOConfiguration(t, roleName)
+	for _, test := range []struct {
+		name          string
+		role          string
+		selection     SteampipeConfig
+		accountFilter []string
+	}{
+		{name: "no preferences"},
+		{name: "preferred roles", selection: SteampipeConfig{PreferredRoles: []string{"ReadOnlyAccess"}}},
+		{name: "single role", role: "ReadOnlyAccess"},
+		{name: "no eligible accounts", accountFilter: []string{"111111111111"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			testSSOConfiguration(t, test.role, test.selection, test.accountFilter)
 		})
 	}
 }
 
-func testSSOConfiguration(t *testing.T, roleName string) {
+func testSSOConfiguration(t *testing.T, roleName string, selection SteampipeConfig, accountFilter []string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -239,10 +254,15 @@ func testSSOConfiguration(t *testing.T, roleName string) {
 	options = &Options{
 		SSOStartURL: "https://example.awsapps.com/start", SSORegion: "us-east-2",
 		SSORoleName: roleName, DefaultRegion: "us-east-1", DefaultFormat: "json",
-		Regions: Regions{All: []string{"us-east-1", "us-east-2"}},
+		Regions:  Regions{All: []string{"us-east-1", "us-east-2"}},
+		Accounts: &Accounts{All: accountFilter},
 	}
 	var err error
 	accounts, err = getSSOAccounts(context.Background(), newSSOTestClient(t), "test-token", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aggregateAccounts, err := selectSteampipeAccounts(accounts, selection)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +271,7 @@ func testSSOConfiguration(t *testing.T, roleName string) {
 	awsTemplateData = AWSTemplateData{Params: options, Marker: utils.Marker}
 	steampipeTemplateData = SteampipeTemplateData{Marker: utils.Marker}
 	updateAwsConfigFile()
-	updateSteampipeAwsConfigFile()
+	updateSteampipeAwsConfigFile(aggregateAccounts)
 
 	configData, err := os.ReadFile(filepath.Join(home, ".aws/config"))
 	if err != nil {
@@ -289,14 +309,27 @@ func testSSOConfiguration(t *testing.T, roleName string) {
 				t.Errorf("missing Steampipe entry %q:\n%s", want, connections)
 			}
 		}
+	}
+	for _, account := range aggregateAccounts {
 		aggregateNames = append(aggregateNames, `"`+account.NormalizedAccountName+`"`)
 	}
-	for _, want := range []string{`connection "aws"`, "connections = [" + strings.Join(aggregateNames, ", ") + "]", `regions   = ["us-east-1", "us-east-2"]`} {
+	for _, want := range []string{`regions   = ["us-east-1", "us-east-2"]`} {
 		if !strings.Contains(connections, want) {
 			t.Errorf("missing Steampipe aggregate entry %q:\n%s", want, connections)
 		}
 	}
-	if got, want := strings.Count(connections, "connection \""), len(accounts)+1; got != want {
-		t.Errorf("generated %d Steampipe connections, want %d", got, want)
+	wantConnections := len(accounts)
+	if len(aggregateAccounts) > 0 {
+		wantConnections++
+		for _, want := range []string{`connection "aws"`, "connections = [" + strings.Join(aggregateNames, ", ") + "]"} {
+			if !strings.Contains(connections, want) {
+				t.Errorf("missing Steampipe aggregate entry %q:\n%s", want, connections)
+			}
+		}
+	} else if strings.Contains(connections, `connection "aws"`) {
+		t.Errorf("rendered an aggregate without selected accounts:\n%s", connections)
+	}
+	if got := strings.Count(connections, "connection \""); got != wantConnections {
+		t.Errorf("generated %d Steampipe connections, want %d", got, wantConnections)
 	}
 }

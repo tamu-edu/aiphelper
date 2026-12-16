@@ -1,6 +1,6 @@
 # AIP Profile Helper
 
-This utility helps set up various CLI tools with access to all your cloud accounts. For AWS, it creates AWS CLI [profiles](https://docs.aws.amazon.com/cli/v1/userguide/cli-configure-files.html#cli-configure-files-format) using AWS Identity Center (SSO), along with Steampipe connections and an aggregate connection for all accounts.
+This utility helps set up various CLI tools with access to all your cloud accounts. For AWS, it creates AWS CLI [profiles](https://docs.aws.amazon.com/cli/v1/userguide/cli-configure-files.html#cli-configure-files-format) using AWS Identity Center (SSO), along with Steampipe connections and a configurable aggregate connection.
 
 ## Usage
 
@@ -18,7 +18,7 @@ AWS uses AWS Identity Center (SSO) by default: aiphelper aws
 All assigned roles are discovered automatically, with separate profiles for each account/role pair.
 The explicit form 'aiphelper aws --from-sso' is also supported.
 
-Run 'aiphelper aws --help' for AWS options, including --sso-start-url, --sso-region, and --sso-role-name.
+Run 'aiphelper aws --help' for AWS options, including --sso-start-url, --sso-region, --sso-role-name, and --config.
 
 Application Options:
   -V, --version       aiphelper Version
@@ -32,6 +32,7 @@ Available commands:
   azure  Initialize Azure
 
 [aws command options]
+          --config=     Aggregate role selection YAML file (default: ~/.config/aiphelper/config.yaml, optional)
           --from-sso     Use AWS Identity Center to get account list (default)
 
           --sso-start-url=  AWS SSO Start URL (default: https://aggie-innovation-platform.awsapps.com/start)
@@ -65,6 +66,9 @@ aiphelper aws --sso-role-name AdministratorAccess
 
 # Specific regions
 aiphelper aws --regions us-east-1,us-east-2
+
+# Use an explicit aggregate role selection configuration
+aiphelper aws --config ./aiphelper.yaml
 
 # AWS CLI use
 aws ec2 describe-instances --profile div_dept_my_account_001_123456789012_readonlyaccess --filters "Name=tag:Environment,Values=test"
@@ -124,7 +128,37 @@ If you need to specify an authentication method, such as to use CLI or ENV crede
 
 `aiphelper` creates one Steampipe connection per account/role pair, using the named AWS profile as both the connection name and AWS profile. The `--regions` option sets the regions to query; when omitted, regions follow the AWS CLI default search order. With `--sso-role-name`, connection names retain the original normalized account names.
 
-One aggregate connection, `aws`, includes all generated account/role connections. Querying it can return the same resource through multiple roles in one account; query a specific connection or select a single role with `--sso-role-name` when this is undesirable.
+The default aggregate connection, `aws`, includes at most one selected role per account, avoiding duplicate queries through multiple roles. All individual account/role connections remain available, regardless of aggregate selection. Only the named profile gets a Steampipe connection; the account-number profile is an AWS CLI alias and does not duplicate queries.
+
+#### Aggregate role selection configuration
+
+Create an optional YAML file at `~/.config/aiphelper/config.yaml`, or select another file with `aiphelper aws --config ./aiphelper.yaml`. This is an input configuration for the utility, separate from its generated AWS and Steampipe configuration files. The utility does not create it automatically.
+
+```yaml
+steampipe:
+  preferred_roles:
+    - ReadOnlyAccess
+    - ViewOnlyAccess
+  account_roles:
+    "123456789012": SecurityAudit
+```
+
+Role names are exact, case-sensitive SSO role names. Quote account IDs to preserve all 12 digits, including leading zeros. The roles above are examples; replace them with roles assigned to you in your organization.
+
+For each account, selection follows this order:
+
+1. Use its `account_roles` override, if configured.
+2. Otherwise, use its sole assigned role, if it has only one.
+3. Otherwise, use the first assigned role in `preferred_roles`, in the order listed.
+4. If nothing matches, warn and exclude that account from the default aggregate. Its individual connections are still generated.
+
+For example, an account with both `ReadOnlyAccess` and `AdministratorAccess` uses `ReadOnlyAccess` with the preferences above. Account `123456789012` uses `SecurityAudit` instead, provided that role is assigned.
+
+Without a configuration file, only single-role accounts are automatically included. Multi-role accounts require a preference or override. If no accounts qualify, the utility omits the `aws` aggregate rather than generating an empty aggregate; individual connections are still available. The utility prints the selected account/role/connection mapping.
+
+Selection applies after `--accounts` and `--sso-role-name` filtering. Overrides for accounts outside that discovered selection are ignored with a warning. An override naming a role absent from an included account fails before either generated configuration file is updated. A missing explicitly requested configuration file, malformed YAML, unknown fields, duplicate preferences, or invalid account IDs also fail clearly; only a missing default configuration file is optional. The file must contain a single YAML mapping document.
+
+**Behavior change:** The `aws` aggregate no longer includes every role in every account. Add preferences or overrides to include multi-role accounts intentionally. This does not change which AWS profiles or individual Steampipe connections are generated.
 
 The Steampipe configuration file will be created in the Steampipe config directory, which is typically located at `~/.steampipe/config/aws.spc`. If you have custom connectors or settings, they will be preserved. `aiphelper` will only manage the file contents between its file markers, `### AIPHELPER_MARKER_[START|END] ###`
 
